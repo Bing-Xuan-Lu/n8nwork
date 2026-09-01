@@ -256,18 +256,5 @@
     "callerPolicy": "workflowsFromSameOwner",
     "availableInMCP": false
   },
-  "active": false,
-  "versionId": "e9fd24de-6920-4250-993f-8b1963506c4a",
-  "id": "vw9JeSf4Juu2kIQy",
-  "description": null,
-  "staticData": null,
-  "meta": null,
-  "pinData": null,
-  "activeVersionId": null,
-  "updatedAt": "2026-03-14T07:49:00.914Z",
-  "createdAt": "2026-03-14T07:49:00.914Z",
-  "isArchived": false,
-  "versionCounter": 1,
-  "triggerCount": 0,
-  "_note": "credentials stored in n8n only"
+  "pinData": null
 }

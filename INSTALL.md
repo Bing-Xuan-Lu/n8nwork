@@ -190,6 +190,47 @@ n8n UI 左側選單 → **Executions** → 確認最近的執行狀態為 ✅ Su
 
 ---
 
+## Part 6：MCP Tools（給 Claude Code 用，非 n8n 運行必需）
+
+`.mcp.json` 設定兩個互補的 n8n MCP Server，日常定位見 `CLAUDE.md` 的〈MCP Tools 設定〉。
+
+### 6-1. 安裝套件
+
+```bash
+# n8n-mcp（知識庫：節點文件 + 模板）
+npm install -g n8n-mcp
+
+# @leonardsellem/n8n-mcp-server（舊版管理工具）
+npm install -g @leonardsellem/n8n-mcp-server
+```
+
+### 6-2. 安裝 n8n-skills（7 個 Claude Code Skills）
+
+```bash
+git clone --depth=1 https://github.com/czlonkowski/n8n-skills.git /tmp/n8n-skills
+EXT_DIR="$HOME/.claude/plugins/marketplaces/claude-plugins-official/external_plugins/czlonkowski-n8n-skills"
+mkdir -p "$EXT_DIR"
+cp -r /tmp/n8n-skills/skills "$EXT_DIR/"
+cp /tmp/n8n-skills/.claude-plugin/plugin.json "$EXT_DIR/"
+rm -rf /tmp/n8n-skills
+```
+
+| Skill | 用途 |
+| --- | --- |
+| `n8n-mcp-tools-expert` | 指導如何選用 n8n-mcp 工具 |
+| `n8n-workflow-patterns` | Webhook/排程/API 等常見模式 |
+| `n8n-validation-expert` | 驗證設定錯誤 |
+| `n8n-expression-syntax` | n8n expression 語法 |
+| `n8n-node-configuration` | 節點參數設定 |
+| `n8n-code-javascript` | Code 節點 JS 範例 |
+| `n8n-code-python` | Code 節點 Python 範例 |
+
+### 6-3. 套用設定
+
+複製 `.mcp.json`（內含 `N8N_API_KEY`，不在 repo 裡）到專案根目錄，重新啟動 Claude Code。
+
+---
+
 ## 疑難排解
 
 ### Docker 啟動後沒有自動推送

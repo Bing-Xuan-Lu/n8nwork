@@ -1,8 +1,10 @@
 # CLAUDE.md — n8nwork 專案快速索引
 
 ## 專案概述
-n8n 自動化工作流系統，以 Docker Compose 運行於 Windows 10 本機。
-包含三個主要工作流：天氣推送、AI新聞推送、網路監控，皆推送至 Discord。
+n8n 自動化工作流系統，各類通知推送到 Discord。
+
+> ⚠️ **正式環境在 GCP VM，不在本機**（2026-06-23 起）。本機只是開發／備份端，
+> `localhost:5678` **連不到**。改工作流、查執行記錄一律走 GCP（見〈GCP 正式環境〉）。
 
 ---
 
@@ -10,13 +12,12 @@ n8n 自動化工作流系統，以 Docker Compose 運行於 Windows 10 本機。
 
 ```
 n8nwork/
-├── docker-compose.yml      # Docker 設定（n8n service）
-├── .env                    # 私鑰（不 commit）: N8N_API_KEY, GOOGLE_AUTH 等
+├── docker-compose.gcp.yml  # 【正式】GCP VM 用（含 EXECUTIONS_DATA_PRUNE、512M 限制）
+├── docker-compose.yml      # 本機開發用
+├── .env                    # 私鑰（不 commit）: N8N_API_KEY, GOOGLE_AUTH 等（GCP VM 上沒有這支）
 ├── .mcp.json               # MCP server 設定（n8n API key 在此）
-├── flows/                  # 工作流 JSON 備份（手動同步）
-│   ├── AI新聞推送.json
-│   ├── 天氣推送.json
-│   └── 網路監控.json
+├── INSTALL.md              # 新環境安裝指南
+├── flows/                  # 工作流 JSON 備份（手動同步，7 支）
 ├── bridge/
 │   ├── ai-bridge.js        # 橋接伺服器 port 3001，Claude CLI → Gemini CLI fallback
 │   │                        # （AI新聞推送已改直接呼叫 Gemini REST API，此橋接備用）
@@ -27,9 +28,47 @@ n8nwork/
 
 ---
 
-## Docker 服務
+## GCP 正式環境
 
-- **`n8n`** (`n8nio/n8n:latest`) — port 5678，啟動後自動觸發天氣推送 webhook
+> 🔒 **本 repo 是公開的**。GCP 專案名／機器名／Zone／SSH 帳號／Discord 頻道 ID 一律只寫佔位符，
+> 實際值在私有 memory `gcp_deployment.md`（每場開場自動載入）。加任何識別性資訊前先想這一條。
+
+- Instance `{VM_NAME}` ／ Zone `{ZONE}` ／ Project `{GCP_PROJECT}` ／ 帳號 `{SSH_USER}`
+- n8n 是 VM 上的 Docker 容器 `n8n`，API 在 **VM 內部**的 `http://localhost:5678/api/v1`
+- API Key：本機 `.env` 的 `N8N_API_KEY`（**VM 上沒有 `.env`**，key 一律從本機帶上去）
+- VM 有 `python3`、**沒有 Node.js**；容器內**沒有 curl**（用 VM 的 curl 打 localhost:5678）
+- Docker 操作要 `sudo`；`docker exec n8n n8n execute --id` 會搶 port 5679，**不能**用來測跑
+
+**Git Bash 執行 gcloud**（bash 版是 python 包裝，只加 PATH 會噴 `exec: python: not found`）：
+```bash
+export CLOUDSDK_PYTHON="/c/Program Files (x86)/Google/Cloud SDK/google-cloud-sdk/platform/bundledpython/python.exe"
+export PATH="$PATH:/c/Program Files (x86)/Google/Cloud SDK/google-cloud-sdk/bin"
+```
+
+> auto mode 分類器會擋「變更 production」與「自己改 settings.json 擴權」；**唯讀操作全部放行**。
+> 需要 `permissions.allow` 有 `Bash(gcloud compute ssh:*)`、`Bash(gcloud compute scp:*)` 才能推變更。
+
+**開 n8n 編輯器 UI（SSH tunnel）** — 只有「要用瀏覽器操作」時才需要，改工作流走 API 更快：
+
+```powershell
+$env:PATH += ";C:\Program Files (x86)\Google\Cloud SDK\google-cloud-sdk\bin"
+gcloud compute ssh {SSH_USER}@{VM_NAME} --zone={ZONE} --project={GCP_PROJECT} `
+  --ssh-flag="-L 5678:localhost:5678" --ssh-flag="-N"
+```
+
+**必須用 `--ssh-flag=`**。寫成 `-- -L 5678:localhost:5678 -N` 會失敗（`unrecognized arguments`）——
+Windows 版 gcloud 會把 `--` 之後的參數擺到主機名**後面**，putty 收不到。用 `--dry-run` 可比對實際產生的指令。
+
+會開一個 **PuTTY 視窗**（Windows 版 gcloud 走 `putty.exe` + `.ppk`），視窗留著別關 = tunnel 活著
+→ 瀏覽器進 `http://localhost:5678`，用完關視窗。
+n8n 未設 `WEBHOOK_URL`／`N8N_EDITOR_BASE_URL`，OAuth 回呼固定是
+`http://localhost:5678/rest/oauth2-credential/callback` —— 走這個 tunnel 剛好對得上，**重新授權 Google 憑證要用這條路**。
+
+---
+
+## 本機開發環境
+
+- **`n8n`** (`n8nio/n8n:latest`) — port 5678（本機 compose；正式環境不看這支）
 - **網路監控** — Windows 原生 Node.js（`bridge/network-monitor.js`），工作排程器開機自動啟動
 
 **Network**: `web_shared_network`（bridge）
@@ -37,29 +76,24 @@ n8nwork/
 
 ---
 
-## n8n API
-
-- **Base URL**: `http://localhost:5678/api/v1`
-- **API Key**: 見 `.env` 的 `N8N_API_KEY`（同 `.mcp.json`）
-- **啟動/停止工作流**:
-  ```bash
-  # 啟動（MCP activate_workflow 有 415 bug，改用 curl）
-  curl -X POST http://localhost:5678/api/v1/workflows/{id}/activate \
-    -H "X-N8N-API-KEY: $KEY" -H "Content-Type: application/json" -d "{}"
-  ```
-
----
-
 ## 工作流清單
 
-| 工作流 | ID | 觸發方式 | 說明 |
-|---|---|---|---|
-| 天氣推送 | `mdKFGSBLSuWhI1sc6gS03` | Webhook `weather-push`（Docker 啟動時觸發） | 推送天氣至 Discord bot通知 |
-| AI新聞推送 | `ZBjln2ULmeZoCiiA` | Schedule 每日 23:00 | 抓 RSS → Gemini 摘要 → Discord bot_ai新知 |
-| 網路監控 | `cPGAOxwlki9pB88x` | Webhook `network-recovered`（Windows Node.js 觸發） | 斷網恢復時通知 Discord bot通知 |
-| MCP Server 週報 | `LxwVTKy2YIt80LP1` | Schedule 每週一 09:00 | 抓 GitHub MCP Server → Gemini 評選 5 個 → Discord bot_ai新知 |
-| Discord 指令調度器 | `XEX5TLxo9hIgzsG7` | Discord Trigger 即時監聽（community node） | 監聽頻道 1478051589276045362，`!news`/`!mcpweeknews`/`!help` 指令路由 |
-| Reddit AI 每日精選 | `24mEFTyo3IjuNmui` | Schedule 每日 09:00 | 抓 r/ClaudeAI·r/artificial·r/LocalLLaMA·r/MachineLearning → Gemini 摘要 → Discord bot_ai新知 |
+**以下 ID 是 GCP 正式環境的**（本機 n8n 的 ID 不同，別混用）。狀態為 2026-09-01 實查。
+
+> ⚠️ **時區陷阱**：容器全域是 `GENERIC_TIMEZONE=Asia/Taipei`，但 `AI新聞推送`、`GitHub Trending 週報`
+> 這兩支的 workflow `settings.timezone` 被設成 **UTC**，cron 要按 UTC 讀（`0 23 * * *` = 台北隔天 07:00）。
+> 執行記錄的 `startedAt` 也是 UTC。看排程時間前先確認該工作流的 `settings.timezone`。
+
+| 工作流 | GCP ID | 狀態 | 觸發 | 說明 |
+|---|---|---|---|---|
+| AI新聞推送 | `x5twCnGc5DpXfhnW` | ON | Schedule `0 23 * * *` **UTC → 台北 07:00**＋webhook `discord-news`／`trigger-news` | **5 個 RSS**（科技新報·TechOrange·iThome·INSIDE·電腦王阿達）→ Gemini 摘要 → Discord bot_ai新知。13 nodes、merge `numberInputs: 5`、三個觸發都 fan-out 到全部 5 個來源 |
+| 天氣推送 | `1KbN58GwzdixUUQB` | ON | Schedule `0 7 * * *` | 推送天氣至 Discord bot通知（已改排程，不再是 `weather-push` webhook） |
+| GitHub Trending 週報 | `LxwVTKy2YIt80LP1` | ON | Schedule `0 23 * * 1` **UTC → 台北週二 07:00**＋webhook `trigger-weekly` | 原名「MCP Server 週報」→ Gemini 評選 → Discord bot_ai新知 |
+| Discord 指令調度器 | `XEX5TLxo9hIgzsG7` | ON | Discord Trigger 即時監聽（community node） | 頻道 `{DISCORD_CHANNEL_CMD}`／`{DISCORD_CHANNEL_CMD2}`，指令 `!news`／`!週報`／`!help` |
+| 工作流錯誤通知 | `SOGi5kaJ0KdLu9Mw` | ON | Error Trigger | **實際上是壞的**：`Send Error Email` 節點的 Gmail credential 需重新授權，8/31 兩次觸發都 error → 出事沒人知道 |
+| 網路監控 | `cPGAOxwlki9pB88x` | **OFF** | webhook `network-recovered`／`network-down` | 本機 Node.js 監控觸發；搬 GCP 後停用 |
+| Reddit AI 每日精選 | `24mEFTyo3IjuNmui` | **OFF** | Schedule `0 9 * * *` | Reddit 封鎖 GCP 機房 IP（RSS/JSON 都不可靠）→ 停用，要救只能改 Reddit OAuth |
+| Discord BOT 訊息歸檔 | `vw9JeSf4Juu2kIQy` | **OFF** | Manual Trigger | 手動執行 |
 
 ---
 
@@ -95,29 +129,51 @@ n8nwork/
 
 ## 常用指令
 
+先跑〈GCP 正式環境〉那兩行 export，然後：
+
 ```bash
-# 啟動/停止 Docker
-docker compose up -d
-docker compose down
-docker compose logs -f n8n
+GC="gcloud compute ssh {SSH_USER}@{VM_NAME} --zone={ZONE} --project={GCP_PROJECT}"
+KEY=$(grep -m1 N8N_API_KEY .env | cut -d= -f2- | tr -d '\r"' | xargs)
 
-# 更新 n8n
-docker compose pull && docker compose up -d
+# 查工作流 / 執行記錄（唯讀，不會被擋）
+$GC --command="curl -s 'http://localhost:5678/api/v1/workflows?limit=50' -H 'X-N8N-API-KEY: $KEY'" > wf.json
+$GC --command="curl -s 'http://localhost:5678/api/v1/executions?limit=5' -H 'X-N8N-API-KEY: $KEY'"
 
-# 查看工作流執行記錄
-curl -s http://localhost:5678/api/v1/executions?limit=5 \
-  -H "X-N8N-API-KEY: $(grep N8N_API_KEY .env | cut -d= -f2)" | jq .
+# 看容器 log
+$GC --command="sudo docker logs --tail=50 n8n"
+
+# 改工作流：本機寫 patch.py（GET→改→deactivate→PUT→activate）→ 上去跑
+gcloud compute scp d:/tmp/patch.py {VM_NAME}:/tmp/ --zone={ZONE} --project={GCP_PROJECT}
+$GC --command="N8N_KEY='$KEY' python3 /tmp/patch.py"
+
+# 驗外部來源是否被 GCP 機房 IP 擋（RSS/API 抓不到時第一個查這個）
+$GC --command="curl -sL -o /tmp/f.xml -w 'HTTP %{http_code} %{size_download}B\n' --max-time 20 '<URL>'; grep -c '<item' /tmp/f.xml"
 ```
+
+本機開發環境（非正式）：`docker compose up -d` ／ `docker compose logs -f n8n` ／ `docker compose pull && docker compose up -d`
+
+**PUT body 的 `settings` 只能帶白名單欄位**，多傳任何一個就 400：
+`saveExecutionProgress` `saveManualExecutions` `saveDataErrorExecution` `saveDataSuccessExecution`
+`executionTimeout` `timezone` `callerPolicy` `executionOrder` `errorWorkflow`
 
 ---
 
 ## flows/ 同步說明
 
-`flows/` 為手動備份，修改工作流後需手動更新 JSON（從 n8n GET workflow 取得並覆寫）。
+`flows/` 為手動備份，改完工作流要從 **GCP** GET 回來覆寫（production 是唯一真實來源）。
+
+- 只保留備份既有的欄位：`name` / `nodes` / `connections` / `settings` / `pinData`，
+  **不要**把 `versionId`、`updatedAt`、`activeVersion`、`shared` 等 API 回傳雜訊寫進去
+- 本機備份可能與 production 漂移（例：AI新聞推送 production 有個名稱亂碼的
+  `Webhook ????` 節點，舊備份沒有）→ **改工作流一律 GET-then-patch，不要拿本機 JSON 整包蓋上去**
 
 ---
 
 ## MCP Tools 設定
+
+> ⚠️ **搬到 GCP 後，這兩個 MCP Server 都碰不到正式環境**：它們指向 `localhost:5678`（本機沒跑），
+> 且 `n8n-mcp` 內建 SSRF 防護會拒絕 localhost，**開 SSH tunnel 也沒用**。
+> 操作正式環境一律走〈常用指令〉的 gcloud 路線；`n8n-mcp` 只當節點文件／模板知識庫用。
 
 `.mcp.json` 包含兩個互補的 n8n MCP Server：
 
@@ -126,34 +182,4 @@ curl -s http://localhost:5678/api/v1/executions?limit=5 \
 | `n8n` | `@leonardsellem/n8n-mcp-server` v0.1.8 | **操作** n8n 實例 | `get_workflow` `create_workflow` `list_executions` `activate_workflow` |
 | `n8n-mcp` | `n8n-mcp` v2.35.5（czlonkowski） | **知識庫**（節點文件 + 模板） | `search_nodes` `get_node` `validate_workflow` `search_templates` |
 
-### 安裝方式（新環境部署）
-
-```bash
-# 1. 安裝 n8n-mcp 套件
-npm install -g n8n-mcp
-
-# 2. 安裝 @leonardsellem/n8n-mcp-server（舊版管理工具）
-npm install -g @leonardsellem/n8n-mcp-server
-
-# 3. 安裝 n8n-skills（7 個 Claude Code Skills）
-git clone --depth=1 https://github.com/czlonkowski/n8n-skills.git /tmp/n8n-skills
-EXT_DIR="$HOME/.claude/plugins/marketplaces/claude-plugins-official/external_plugins/czlonkowski-n8n-skills"
-mkdir -p "$EXT_DIR"
-cp -r /tmp/n8n-skills/skills "$EXT_DIR/"
-cp /tmp/n8n-skills/.claude-plugin/plugin.json "$EXT_DIR/"
-rm -rf /tmp/n8n-skills
-
-# 4. 複製 .mcp.json（內含 N8N_API_KEY）並重新啟動 Claude Code
-```
-
-### n8n-skills 提供的 7 個 Skills
-
-| Skill | 用途 |
-| --- | --- |
-| `n8n-mcp-tools-expert` | 指導如何選用 n8n-mcp 工具 |
-| `n8n-workflow-patterns` | Webhook/排程/API 等常見模式 |
-| `n8n-validation-expert` | 驗證設定錯誤 |
-| `n8n-expression-syntax` | n8n expression 語法 |
-| `n8n-node-configuration` | 節點參數設定 |
-| `n8n-code-javascript` | Code 節點 JS 範例 |
-| `n8n-code-python` | Code 節點 Python 範例 |
+安裝步驟與 n8n-skills 清單 → [INSTALL.md](INSTALL.md) 的〈Part 6：MCP Tools〉（一次性建置，不在這裡佔版面）。
