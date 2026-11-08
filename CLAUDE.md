@@ -80,13 +80,13 @@ n8n 未設 `WEBHOOK_URL`／`N8N_EDITOR_BASE_URL`，OAuth 回呼固定是
 
 **以下 ID 是 GCP 正式環境的**（本機 n8n 的 ID 不同，別混用）。狀態為 2026-09-01 實查。
 
-> ⚠️ **時區陷阱**：容器全域是 `GENERIC_TIMEZONE=Asia/Taipei`，但 `AI新聞推送`、`GitHub Trending 週報`
+> ⚠️ **時區陷阱**：容器全域是 `GENERIC_TIMEZONE=Asia/Taipei`，但 `GitHub開源週榜`、`GitHub Trending 週報`
 > 這兩支的 workflow `settings.timezone` 被設成 **UTC**，cron 要按 UTC 讀（`0 23 * * *` = 台北隔天 07:00）。
 > 執行記錄的 `startedAt` 也是 UTC。看排程時間前先確認該工作流的 `settings.timezone`。
 
 | 工作流 | GCP ID | 狀態 | 觸發 | 說明 |
 |---|---|---|---|---|
-| AI新聞推送 | `x5twCnGc5DpXfhnW` | ON | Schedule `0 23 * * *` **UTC → 台北 07:00**＋webhook `discord-news`／`trigger-news` | **5 個 RSS**（科技新報·TechOrange·iThome·INSIDE·電腦王阿達）→ Gemini 摘要 → Discord bot_ai新知。13 nodes、merge `numberInputs: 5`、三個觸發都 fan-out 到全部 5 個來源 |
+| GitHub開源週榜 | `x5twCnGc5DpXfhnW` | ON | Schedule `0 23 * * *` **UTC → 台北 07:00**＋webhook `discord-news`／`trigger-news` | 2026-11-08 由「AI新聞推送」原地改成。抓 `github.com/trending?since=weekly` HTML → `解析週榜` 依「stars this week」重排取前 5 → Gemini 寫中文短描述（Groq 備援）→ Discord bot_ai新知。10 nodes。GitHub 無 Trending API，**頁面改版會讓解析丟錯**（`解析週榜` 抓不到會 throw） |
 | 天氣推送 | `1KbN58GwzdixUUQB` | ON | Schedule `0 7 * * *` | 推送天氣至 Discord bot通知（已改排程，不再是 `weather-push` webhook） |
 | GitHub Trending 週報 | `LxwVTKy2YIt80LP1` | ON | Schedule `0 23 * * 1` **UTC → 台北週二 07:00**＋webhook `trigger-weekly` | 原名「MCP Server 週報」→ Gemini 評選 → Discord bot_ai新知 |
 | Discord 指令調度器 | `XEX5TLxo9hIgzsG7` | ON | Discord Trigger 即時監聽（community node） | 頻道 `{DISCORD_CHANNEL_CMD}`／`{DISCORD_CHANNEL_CMD2}`，指令 `!news`／`!週報`／`!help` |
@@ -101,17 +101,22 @@ n8n 未設 `WEBHOOK_URL`／`N8N_EDITOR_BASE_URL`，OAuth 回呼固定是
 
 | 名稱 | ID | 用途 |
 |---|---|---|
-| bot_ai新知 | `lrmdeEtQUhigUA6Q` | AI新聞推送 |
+| bot_ai新知 | `lrmdeEtQUhigUA6Q` | GitHub開源週榜、GitHub Trending 週報 |
 | bot通知 | `jZOFvBc02V5SyGwf` | 天氣推送、網路監控 |
 
 ---
 
-## AI新聞推送 — Gemini 設定
+## GitHub開源週榜（原 AI新聞推送）— Gemini 設定
 
 - **不使用** bridge server（已改直接呼叫 REST API）
 - **Endpoint**: `POST https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent`
 - **Credential**: `googlePalmApi`，ID `Xw882n6J03q5FPQI`（Google Gemini(PaLM) Api account）
 - **Response 解析**: `$json.candidates?.[0]?.content?.parts?.[0]?.text`
+- **503 容錯**（2026-09-30 起；此前 9/24–9/30 有 5/7 次因 Gemini 503 失敗）：`Gemini摘要` 開 Retry On Fail（5 次／5 秒），
+  仍失敗就走 error output → `Groq備援`（Groq 的 OpenAI 相容 API，模型 `openai/gpt-oss-120b`，credential「Groq API」Header Auth、
+  限定網域 `api.groq.com`）→ `轉成Gemini格式`（把回應轉成上面的 Gemini 格式）→ 接回 `組合Discord訊息`（prompt 來自 `$('解析週榜')`；AI 全掛時訊息改用 GitHub 英文原說明）。
+  Groq 模型會被下架（`llama-3.3-70b-versatile` 已 404），若備援 404 先查 `GET https://api.groq.com/openai/v1/models`。
+  **備援分支尚未實際觸發過**（需 Gemini 真的失敗才會走到）。
 
 ---
 

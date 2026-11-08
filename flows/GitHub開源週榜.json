@@ -1,0 +1,334 @@
+{
+  "name": "GitHub開源週榜",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 23 * * *"
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger-1",
+      "name": "排程觸發",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -896,
+        -208
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googlePalmApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ contents: [{ parts: [{ text: $json.prompt }] }] }) }}",
+        "options": {}
+      },
+      "id": "http-gemini-3",
+      "name": "Gemini摘要",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        304,
+        -208
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "UJsTRUiZZHF7O86i",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// 組 Discord 訊息；Gemini/Groq 失敗或少行時，退回用 GitHub 原文說明\nconst { repos } = $('解析週榜').first().json;\nconst aiText = ($json.candidates?.[0]?.content?.parts?.[0]?.text) || '';\nconst zh = [];\nfor (const line of aiText.split('\\n')) {\n  const m = line.trim().match(/^(\\d+)[.、:：]\\s*(.+)/);\n  if (m) zh[parseInt(m[1]) - 1] = m[2].trim();\n}\nconst fmt = n => n.toLocaleString('en-US');\nconst sum = repos.reduce((s, r) => s + r.gained, 0);\nconst today = new Date().toLocaleDateString('zh-TW', { timeZone: 'Asia/Taipei', year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' });\n\nconst header = '🔥 **GitHub 開源週榜**\\n📅 ' + today + '（近 7 天）\\n📈 前 ' + repos.length + ' 名本週合計 **+' + fmt(sum) + '★**\\n\\n';\nconst body = repos.map((r, i) => {\n  const desc = zh[i] || (r.desc.length > 60 ? r.desc.slice(0, 57) + '...' : r.desc) || '（無說明）';\n  const meta = [r.lang, '總★ ' + fmt(r.total)].filter(Boolean).join(' · ');\n  return '**#' + (i + 1) + ' [' + r.name + '](<' + r.url + '>)**　\\x60+' + fmt(r.gained) + '★\\x60\\n　' + desc + '\\n-# ' + meta;\n}).join('\\n\\n');\nconst footer = '\\n\\n> 資料來源：GitHub Trending（本週），依本週新增星星數排序';\n\nlet content = header + body + footer;\nif (content.length > 1900) content = content.slice(0, 1897) + '...';\nreturn [{ json: { content } }];"
+      },
+      "id": "code-format-3",
+      "name": "組合Discord訊息",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        608,
+        -208
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "webhook",
+        "content": "={{ $json.content }}",
+        "options": {}
+      },
+      "id": "discord-ai-3",
+      "name": "Discord推送週榜",
+      "type": "n8n-nodes-base.discord",
+      "typeVersion": 2,
+      "position": [
+        912,
+        -208
+      ],
+      "webhookId": "8d5d0b99-b43f-45c4-8052-bda0df711486",
+      "credentials": {
+        "discordWebhookApi": {
+          "id": "lrmdeEtQUhigUA6Q",
+          "name": "bot_ai新知"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "path": "discord-news",
+        "options": {}
+      },
+      "id": "discord-webhook",
+      "name": "Discord 指令觸發",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -896,
+        112
+      ],
+      "webhookId": "dc11aa22-bb33-cc44-dd55-ee6677889900"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "trigger-news",
+        "options": {}
+      },
+      "id": "webhook-trigger-news",
+      "name": "Webhook ????",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -896,
+        0
+      ],
+      "webhookId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'openai/gpt-oss-120b', messages: [{ role: 'user', content: $('解析週榜').first().json.prompt }] }) }}",
+        "options": {}
+      },
+      "id": "http-groq-fallback",
+      "name": "Groq備援",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        304,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "P8tqmqASAqEzWc6n",
+          "name": "Groq API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// 把 Groq(OpenAI 格式) 轉成 Gemini 回應格式，讓「組合Discord訊息」不用改\nconst text = $json.choices?.[0]?.message?.content || '';\nreturn [{ json: { candidates: [{ content: { parts: [{ text }] } }] } }];"
+      },
+      "id": "code-groq-convert",
+      "name": "轉成Gemini格式",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://github.com/trending?since=weekly",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "Mozilla/5.0 (n8n weekly trending)"
+            },
+            {
+              "name": "Accept-Language",
+              "value": "en-US"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "name": "抓GitHub週榜",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        -600,
+        150
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "id": "9c563d44-6ba7-43fc-9938-02d97465ad9a"
+    },
+    {
+      "parameters": {
+        "jsCode": "// 解析 GitHub Trending（週）頁面 → 依「本週新增星星」由多到少排序取前 5\nconst html = $input.first().json.data || '';\nconst rows = html.split('<article class=\"Box-row').slice(1);\nconst dec = s => (s || '').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&quot;/g, '\"')\n  .replace(/&#39;/g, \"'\").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\\s+/g, ' ').trim();\nconst num = s => parseInt((s || '0').replace(/,/g, ''), 10) || 0;\n\nconst repos = rows.map(a => {\n  const name = (a.match(/<h2[\\s\\S]*?href=\"\\/([^\"?]+)\"/) || [])[1];\n  return {\n    name,\n    url: 'https://github.com/' + name,\n    gained: num((a.match(/([\\d,]+) stars? this week/) || [])[1]),\n    total: num((a.match(/href=\"\\/[^\"]+\\/stargazers\"[\\s\\S]*?<\\/svg>\\s*([\\d,]+)/) || [])[1]),\n    lang: dec((a.match(/itemprop=\"programmingLanguage\">([^<]+)/) || [])[1]),\n    desc: dec((a.match(/<p class=\"[^\"]*\">([\\s\\S]*?)<\\/p>/) || [])[1]),\n  };\n}).filter(r => r.name && r.gained > 0)\n  .sort((a, b) => b.gained - a.gained)\n  .slice(0, 5);\n\nif (!repos.length) throw new Error('GitHub Trending 解析不到任何專案（頁面版型可能改了），抓到 ' + html.length + ' 字元');\n\nconst list = repos.map((r, i) => (i + 1) + '. ' + r.name + (r.lang ? '（' + r.lang + '）' : '') + '：' + (r.desc || '無說明')).join('\\n');\nconst prompt = '以下是 GitHub 本週星星成長最多的開源專案。請為每個專案寫一句繁體中文短描述，說明它是做什麼的，'\n  + '15 個字以內，不要重複專案名稱，結尾不加標點。\\n只輸出 ' + repos.length + ' 行，格式為「編號. 描述」，不要任何其他文字。\\n\\n' + list;\n\nreturn [{ json: { repos, prompt } }];"
+      },
+      "name": "解析週榜",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        -208
+      ],
+      "id": "10f7bf30-45aa-49f7-9fdb-a16d85e369fa"
+    }
+  ],
+  "connections": {
+    "排程觸發": {
+      "main": [
+        [
+          {
+            "node": "抓GitHub週榜",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Discord 指令觸發": {
+      "main": [
+        [
+          {
+            "node": "抓GitHub週榜",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook ????": {
+      "main": [
+        [
+          {
+            "node": "抓GitHub週榜",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "抓GitHub週榜": {
+      "main": [
+        [
+          {
+            "node": "解析週榜",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "解析週榜": {
+      "main": [
+        [
+          {
+            "node": "Gemini摘要",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini摘要": {
+      "main": [
+        [
+          {
+            "node": "組合Discord訊息",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Groq備援",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq備援": {
+      "main": [
+        [
+          {
+            "node": "轉成Gemini格式",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "轉成Gemini格式": {
+      "main": [
+        [
+          {
+            "node": "組合Discord訊息",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "組合Discord訊息": {
+      "main": [
+        [
+          {
+            "node": "Discord推送週榜",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "saveExecutionProgress": true,
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "executionTimeout": 3600,
+    "timezone": "UTC",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false,
+    "executionOrder": "v1",
+    "errorWorkflow": "SOGi5kaJ0KdLu9Mw",
+    "binaryMode": "separate"
+  },
+  "pinData": {}
+}
