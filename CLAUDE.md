@@ -86,7 +86,7 @@ n8n 未設 `WEBHOOK_URL`／`N8N_EDITOR_BASE_URL`，OAuth 回呼固定是
 
 | 工作流 | GCP ID | 狀態 | 觸發 | 說明 |
 |---|---|---|---|---|
-| GitHub開源週榜 | `x5twCnGc5DpXfhnW` | ON | Schedule `0 23 * * *` **UTC → 台北 07:00**＋webhook `discord-news`／`trigger-news` | 2026-11-08 由「AI新聞推送」原地改成。抓 `github.com/trending?since=weekly` HTML → `解析週榜` 依「stars this week」重排取前 5 → Gemini 寫中文短描述（Groq 備援）→ Discord bot_ai新知。10 nodes。GitHub 無 Trending API，**頁面改版會讓解析丟錯**（`解析週榜` 抓不到會 throw） |
+| GitHub開源週榜 | `x5twCnGc5DpXfhnW` | ON | Schedule `0 23 * * 0` **UTC → 台北每週一 07:00**＋webhook `discord-news`／`trigger-news` | 2026-11-08 由「AI新聞推送」原地改成。抓 `github.com/trending?since=weekly` HTML → `解析週榜` 依「stars this week」重排取前 5 → Gemini 寫中文短描述（Groq 備援）→ Discord bot_ai新知。10 nodes。GitHub 無 Trending API，**頁面改版會讓解析丟錯**（`解析週榜` 抓不到會 throw） |
 | 天氣推送 | `1KbN58GwzdixUUQB` | ON | Schedule `0 7 * * *` | 推送天氣至 Discord bot通知（已改排程，不再是 `weather-push` webhook） |
 | GitHub Trending 週報 | `LxwVTKy2YIt80LP1` | ON | Schedule `0 23 * * 1` **UTC → 台北週二 07:00**＋webhook `trigger-weekly` | 原名「MCP Server 週報」→ Gemini 評選 → Discord bot_ai新知 |
 | Discord 指令調度器 | `XEX5TLxo9hIgzsG7` | ON | Discord Trigger 即時監聽（community node） | 頻道 `{DISCORD_CHANNEL_CMD}`／`{DISCORD_CHANNEL_CMD2}`，指令 `!news`／`!週報`／`!help` |
