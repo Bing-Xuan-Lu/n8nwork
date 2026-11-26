@@ -86,7 +86,7 @@ n8n 未設 `WEBHOOK_URL`／`N8N_EDITOR_BASE_URL`，OAuth 回呼固定是
 
 | 工作流 | GCP ID | 狀態 | 觸發 | 說明 |
 |---|---|---|---|---|
-| GitHub開源週榜 | `x5twCnGc5DpXfhnW` | ON | Schedule `0 23 * * 0` **UTC → 台北每週一 07:00**＋webhook `discord-news`／`trigger-news` | 2026-11-08 由「AI新聞推送」原地改成。抓 `github.com/trending?since=weekly` HTML → `解析週榜` 依「stars this week」重排取前 5 → Gemini 寫中文短描述（Groq 備援）→ Discord bot_ai新知。10 nodes。GitHub 無 Trending API，**頁面改版會讓解析丟錯**（`解析週榜` 抓不到會 throw） |
+| GitHub開源週榜 | `x5twCnGc5DpXfhnW` | ON | Schedule `0 23 * * 0` **UTC → 台北每週一 07:00**＋webhook `discord-news`／`trigger-news` | 2026-11-08 由「AI新聞推送」原地改成。抓 `github.com/trending?since=weekly` HTML → `解析週榜` 依「stars this week」重排取前 5 → Gemini 寫中文短描述（Groq 備援）→ Discord bot_ai新知，接著 `組合Notion區塊` → `寫入Notion`（PATCH `/v1/blocks/{NOTION_PAGE}/children`，每週附加一段到同一頁最下面）。12 nodes。GitHub 無 Trending API，**頁面改版會讓解析丟錯**（`解析週榜` 抓不到會 throw） |
 | 天氣推送 | `1KbN58GwzdixUUQB` | ON | Schedule `0 7 * * *` | 推送天氣至 Discord bot通知（已改排程，不再是 `weather-push` webhook） |
 | GitHub Trending 週報 | `LxwVTKy2YIt80LP1` | **OFF** | Schedule `0 23 * * 1` **UTC → 台北週二 07:00**＋webhook `trigger-weekly` | 原名「MCP Server 週報」→ Gemini 評選 → Discord bot_ai新知。2026-11-10 停用，由 GitHub開源週榜 取代（`!週報` 打的 `trigger-weekly` 因此失效） |
 | Discord 指令調度器 | `XEX5TLxo9hIgzsG7` | ON | Discord Trigger 即時監聽（community node） | 頻道 `{DISCORD_CHANNEL_CMD}`／`{DISCORD_CHANNEL_CMD2}`，指令 `!news`／`!週報`／`!help` |
@@ -103,6 +103,12 @@ n8n 未設 `WEBHOOK_URL`／`N8N_EDITOR_BASE_URL`，OAuth 回呼固定是
 |---|---|---|
 | bot_ai新知 | `lrmdeEtQUhigUA6Q` | GitHub開源週榜、GitHub Trending 週報 |
 | bot通知 | `jZOFvBc02V5SyGwf` | 天氣推送、網路監控 |
+
+## Notion
+
+- Credential「Notion 週報用」`notionApi`，ID `{NOTION_CRED}`，限定網域 `api.notion.com`；金鑰與兩個編號的實際值都在本機 `.env`（`NOTION_TOKEN`／`NOTION_CRED_ID`／`NOTION_PAGE_ID`）
+- `flows/GitHub開源週榜.json` 同步時要把實際編號換回 `{NOTION_PAGE}`／`{NOTION_CRED}` 再存
+- 週榜頁 `{NOTION_PAGE}` 必須在 Notion 的 Connections 加入整合「週報用」，否則 API 回 404 `object_not_found`
 
 ---
 
@@ -188,3 +194,17 @@ $GC --command="curl -sL -o /tmp/f.xml -w 'HTTP %{http_code} %{size_download}B\n'
 | `n8n-mcp` | `n8n-mcp` v2.35.5（czlonkowski） | **知識庫**（節點文件 + 模板） | `search_nodes` `get_node` `validate_workflow` `search_templates` |
 
 安裝步驟與 n8n-skills 清單 → [INSTALL.md](INSTALL.md) 的〈Part 6：MCP Tools〉（一次性建置，不在這裡佔版面）。
+
+## 程式碼註解規範
+
+寫或改任何註解前先過這 9 條（本專案另有更嚴規定時以其為準）：
+
+1. **只寫「為什麼」**：看程式碼就懂的「做了什麼」不寫（例：`// 計算總和`）；值得寫的是原因，例如為何轉成高精度型別、為何保留看似沒用的欄位。
+2. **位置貼著說明對象**：註解放在它所說明的程式碼前一行；函式上方只描述整個函式，函式內某段邏輯的說明放在那段前面。
+3. **不寫變更史**：不寫「從 A 改成 B」「新增規則」，這屬於 commit 訊息或 PR 說明。
+4. **不寫誰會呼叫我**：被呼叫端不描述呼叫端的場景，真要說寫在呼叫端。
+5. **用語與程式碼一致**：註解的名詞要對得上程式碼命名，不引入程式碼沒有的術語。
+6. **句子要通順**：寫完重讀，語意不清就重寫。
+7. **先想讀者會問什麼**：不寫會引起疑問卻不解釋的註解（例：「這個類別沒用到」卻沒說為何留著）。
+8. **同一件事只寫一處**：呼叫端與被呼叫端擇一；規格優先用測試案例明文化。
+9. **註解不越層**：模型／領域層不寫畫面或控制器的細節，除非非這樣不可。

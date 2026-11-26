@@ -53,7 +53,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// 組 Discord 訊息；Gemini/Groq 失敗或少行時，退回用 GitHub 原文說明\nconst { repos } = $('解析週榜').first().json;\nconst aiText = ($json.candidates?.[0]?.content?.parts?.[0]?.text) || '';\nconst zh = [];\nfor (const line of aiText.split('\\n')) {\n  const m = line.trim().match(/^(\\d+)[.、:：]\\s*(.+)/);\n  if (m) zh[parseInt(m[1]) - 1] = m[2].trim();\n}\nconst fmt = n => n.toLocaleString('en-US');\nconst sum = repos.reduce((s, r) => s + r.gained, 0);\nconst today = new Date().toLocaleDateString('zh-TW', { timeZone: 'Asia/Taipei', year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' });\n\nconst header = '🔥 **GitHub 開源週榜**\\n📅 ' + today + '（近 7 天）\\n📈 前 ' + repos.length + ' 名本週合計 **+' + fmt(sum) + '★**\\n\\n';\nconst body = repos.map((r, i) => {\n  const desc = zh[i] || (r.desc.length > 60 ? r.desc.slice(0, 57) + '...' : r.desc) || '（無說明）';\n  const meta = [r.lang, '總★ ' + fmt(r.total)].filter(Boolean).join(' · ');\n  return '**#' + (i + 1) + ' [' + r.name + '](<' + r.url + '>)**　\\x60+' + fmt(r.gained) + '★\\x60\\n　' + desc + '\\n-# ' + meta;\n}).join('\\n\\n');\nconst footer = '\\n\\n> 資料來源：GitHub Trending（本週），依本週新增星星數排序';\n\nlet content = header + body + footer;\nif (content.length > 1900) content = content.slice(0, 1897) + '...';\nreturn [{ json: { content } }];"
+        "jsCode": "// 組 Discord 訊息；Gemini/Groq 失敗或少行時，退回用 GitHub 原文說明\nconst { repos } = $('解析週榜').first().json;\nconst aiText = ($json.candidates?.[0]?.content?.parts?.[0]?.text) || '';\nconst zh = [];\nfor (const line of aiText.split('\\n')) {\n  const m = line.trim().match(/^(\\d+)[.、:：]\\s*(.+)/);\n  if (m) zh[parseInt(m[1]) - 1] = m[2].trim();\n}\nconst fmt = n => n.toLocaleString('en-US');\nconst sum = repos.reduce((s, r) => s + r.gained, 0);\nconst today = new Date().toLocaleDateString('zh-TW', { timeZone: 'Asia/Taipei', year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' });\n\nconst header = '🔥 **GitHub 開源週榜**\\n📅 ' + today + '（近 7 天）\\n📈 前 ' + repos.length + ' 名本週合計 **+' + fmt(sum) + '★**\\n\\n';\nconst body = repos.map((r, i) => {\n  const desc = zh[i] || (r.desc.length > 60 ? r.desc.slice(0, 57) + '...' : r.desc) || '（無說明）';\n  const meta = [r.lang, '總★ ' + fmt(r.total)].filter(Boolean).join(' · ');\n  return '**#' + (i + 1) + ' [' + r.name + '](<' + r.url + '>)**　\\x60+' + fmt(r.gained) + '★\\x60\\n　' + desc + '\\n-# ' + meta;\n}).join('\\n\\n');\nconst footer = '\\n\\n> 資料來源：GitHub Trending（本週），依本週新增星星數排序';\n\nlet content = header + body + footer;\nif (content.length > 1900) content = content.slice(0, 1897) + '...';\nconst descs = repos.map((r, i) => zh[i] || r.desc || '（無說明）');\nreturn [{ json: { content, sum, descs } }];"
       },
       "id": "code-format-3",
       "name": "組合Discord訊息",
@@ -207,6 +207,57 @@
         -208
       ],
       "id": "10f7bf30-45aa-49f7-9fdb-a16d85e369fa"
+    },
+    {
+      "parameters": {
+        "jsCode": "// 每週一段：日期標題 + 前 5 名編號清單，附加在 Notion 週榜頁最下面\nconst { repos } = $('解析週榜').first().json;\nconst { sum, descs } = $json;\nconst fmt = n => n.toLocaleString('en-US');\nconst date = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Taipei' });\nconst t = (content, extra = {}) => ({ type: 'text', text: { content, ...(extra.url ? { link: { url: extra.url } } : {}) }, annotations: extra.ann || {} });\n\nconst children = [\n  { object: 'block', type: 'heading_2', heading_2: { rich_text: [t(date + ' · 前 ' + repos.length + ' 名合計 +' + fmt(sum) + '★')] } },\n  ...repos.map((r, i) => ({\n    object: 'block', type: 'numbered_list_item', numbered_list_item: { rich_text: [\n      t(r.name, { url: r.url, ann: { bold: true } }),\n      t('  +' + fmt(r.gained) + '★  ', { ann: { code: true } }),\n      t(descs[i] || ''),\n      t('　' + [r.lang, '總★ ' + fmt(r.total)].filter(Boolean).join(' · '), { ann: { color: 'gray' } }),\n    ] },\n  })),\n];\nreturn [{ json: { children } }];"
+      },
+      "id": "code-notion-blocks",
+      "name": "組合Notion區塊",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        912,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "https://api.notion.com/v1/blocks/{NOTION_PAGE}/children",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "notionApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Notion-Version",
+              "value": "2022-06-28"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ children: $json.children }) }}",
+        "options": {}
+      },
+      "id": "http-notion-append",
+      "name": "寫入Notion",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        1200,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "notionApi": {
+          "id": "{NOTION_CRED}",
+          "name": "Notion 週報用"
+        }
+      }
     }
   ],
   "connections": {
@@ -310,6 +361,22 @@
         [
           {
             "node": "Discord推送週榜",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "組合Notion區塊",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "組合Notion區塊": {
+      "main": [
+        [
+          {
+            "node": "寫入Notion",
             "type": "main",
             "index": 0
           }
