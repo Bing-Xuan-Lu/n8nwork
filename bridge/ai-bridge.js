@@ -14,6 +14,7 @@ const { spawn } = require('child_process');
 const fs   = require('fs');
 const path = require('path');
 const os   = require('os');
+const crypto = require('crypto');
 
 const PORT    = 3001;
 const TIMEOUT = 120000; // 2 分鐘
@@ -24,7 +25,7 @@ const TIMEOUT = 120000; // 2 分鐘
  */
 function callCLI(command, args, prompt) {
   return new Promise((resolve, reject) => {
-    const tmpFile = path.join(os.tmpdir(), `ai-bridge-${Date.now()}.txt`);
+    const tmpFile = path.join(os.tmpdir(), `ai-bridge-${crypto.randomUUID()}.txt`);
     fs.writeFileSync(tmpFile, prompt, 'utf-8');
 
     let fd;
